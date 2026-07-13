@@ -1,0 +1,9 @@
+# Keep Bluetooth volume in software. Sony WH-1000XM5 absolute-volume state
+# can otherwise disagree with PulseAudio and produce an apparently silent sink.
+# This drop-in is read after /etc/pulse/default.pa, so it remains effective if
+# the pulseaudio package replaces its main configuration file.
+
+.nofail
+unload-module module-bluez5-discover
+load-module module-bluez5-discover avrcp_absolute_volume=false
+.fail

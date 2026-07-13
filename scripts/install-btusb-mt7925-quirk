@@ -1,0 +1,143 @@
+#!/usr/bin/python3
+"""Install the known-good btusb quirk for USB device 0489:e11e.
+
+The Ubuntu 6.8 btusb driver has an MT7925 entry for 0489:e113 with the
+required quirks, but not for this laptop's 0489:e11e device. This script
+copies the in-tree module, substitutes that one device ID, strips the now
+invalid package signature, and installs the result under updates/.
+
+The operation is deliberately guarded: exactly one known source entry must
+exist. If a future kernel contains 0489:e11e natively, no patch is applied.
+"""
+
+from __future__ import annotations
+
+import gzip
+import hashlib
+import lzma
+import os
+from pathlib import Path
+import shutil
+import subprocess
+import sys
+
+
+MODULE_SIGNATURE_MAGIC = b"~Module signature appended~\n"
+TARGET_PREFIX = bytes.fromhex("03 00 89 04 1e e1")
+
+
+def quirk_entry(product_low_byte: int) -> bytes:
+    entry = bytearray(32)
+    entry[0:6] = bytes((0x03, 0x00, 0x89, 0x04, product_low_byte, 0xE1))
+    entry[26] = 0x70
+    return bytes(entry)
+
+
+SOURCE_ENTRY = quirk_entry(0x13)  # 0489:e113
+TARGET_ENTRY = quirk_entry(0x1E)  # 0489:e11e
+
+
+def read_module(path: Path) -> bytes:
+    raw = path.read_bytes()
+    if path.name.endswith(".xz"):
+        return lzma.decompress(raw)
+    if path.name.endswith(".gz"):
+        return gzip.decompress(raw)
+    if path.name.endswith(".zst"):
+        zstd = shutil.which("zstd")
+        if not zstd:
+            raise RuntimeError("the stock module is zstd-compressed, but zstd is unavailable")
+        return subprocess.run(
+            [zstd, "-q", "-d", "-c", str(path)],
+            check=True,
+            stdout=subprocess.PIPE,
+        ).stdout
+    return raw
+
+
+def strip_module_signature(data: bytes) -> bytes:
+    if not data.endswith(MODULE_SIGNATURE_MAGIC):
+        return data
+
+    info_end = len(data) - len(MODULE_SIGNATURE_MAGIC)
+    if info_end < 12:
+        raise RuntimeError("malformed module signature trailer")
+
+    info = data[info_end - 12 : info_end]
+    signer_len = info[3]
+    key_id_len = info[4]
+    signature_len = int.from_bytes(info[8:12], "big")
+    unsigned_end = info_end - 12 - signer_len - key_id_len - signature_len
+    if unsigned_end <= 0:
+        raise RuntimeError("invalid module signature length")
+    return data[:unsigned_end]
+
+
+def run_depmod(kernel_version: str) -> None:
+    depmod = shutil.which("depmod") or "/usr/sbin/depmod"
+    subprocess.run([depmod, "-a", kernel_version], check=True)
+
+
+def main() -> int:
+    if os.geteuid() != 0:
+        raise RuntimeError("this installer must run as root")
+    if len(sys.argv) != 2 or not sys.argv[1]:
+        raise RuntimeError(f"usage: {sys.argv[0]} KERNEL_VERSION")
+
+    kernel_version = sys.argv[1]
+    module_root = Path("/lib/modules") / kernel_version
+    stock_dir = module_root / "kernel/drivers/bluetooth"
+    candidates = sorted(stock_dir.glob("btusb.ko*"))
+    if len(candidates) != 1:
+        raise RuntimeError(
+            f"expected one stock btusb module for {kernel_version}, found {len(candidates)}"
+        )
+
+    stock_path = candidates[0]
+    stock_unsigned = strip_module_signature(read_module(stock_path))
+    destination = module_root / "updates/btusb.ko"
+    marker = module_root / "updates/.btusb-mt7925-0489-e11e"
+
+    # A future kernel with a native entry should always take precedence.
+    if TARGET_PREFIX in stock_unsigned:
+        if marker.exists():
+            destination.unlink(missing_ok=True)
+            marker.unlink(missing_ok=True)
+            run_depmod(kernel_version)
+        print(f"btusb: {kernel_version} already supports 0489:e11e; no override needed")
+        return 0
+
+    occurrences = stock_unsigned.count(SOURCE_ENTRY)
+    if occurrences != 1:
+        raise RuntimeError(
+            f"refusing to patch {kernel_version}: expected one known 0489:e113 quirk entry, found {occurrences}"
+        )
+
+    patched = stock_unsigned.replace(SOURCE_ENTRY, TARGET_ENTRY, 1)
+    if patched.count(TARGET_ENTRY) != 1:
+        raise RuntimeError("post-patch validation failed")
+
+    destination.parent.mkdir(parents=True, exist_ok=True)
+    temporary = destination.with_suffix(".ko.new")
+    temporary.write_bytes(patched)
+    temporary.chmod(0o644)
+    temporary.replace(destination)
+
+    digest = hashlib.sha256(stock_unsigned).hexdigest()
+    marker.write_text(
+        f"kernel={kernel_version}\nstock={stock_path}\nstock_sha256={digest}\n"
+        "patch=0489:e113-to-0489:e11e\n",
+        encoding="utf-8",
+    )
+    marker.chmod(0o644)
+    run_depmod(kernel_version)
+    print(f"btusb: installed guarded 0489:e11e override for {kernel_version}")
+    return 0
+
+
+if __name__ == "__main__":
+    try:
+        raise SystemExit(main())
+    except Exception as exc:
+        print(f"btusb quirk installer: {exc}", file=sys.stderr)
+        raise SystemExit(1)

@@ -1,0 +1,14 @@
+#!/bin/sh
+# Kernel post-install hook. A quirk failure must never abort an OS update.
+
+KERNEL_VERSION="${1:-}"
+if [ -z "$KERNEL_VERSION" ]; then
+    echo "btusb quirk hook: missing kernel version" >&2
+    exit 0
+fi
+
+if ! /usr/local/sbin/install-btusb-mt7925-quirk "$KERNEL_VERSION"; then
+    echo "btusb quirk hook: skipped $KERNEL_VERSION; review the warning above" >&2
+fi
+
+exit 0

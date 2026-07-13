@@ -1,0 +1,85 @@
+name: Bug report
+description: Report a controller, Bluetooth-audio, persistence, or script problem
+title: "[Bug]: "
+labels:
+  - bug
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Please run `./scripts/diagnose.sh` and review its output for private information before attaching it. Do not post authentication tokens, keys, or unreviewed logs.
+  - type: input
+    id: model
+    attributes:
+      label: DMI product and board
+      description: Output from product_name and board_name under /sys/class/dmi/id
+      placeholder: ROG Zephyrus G14 GA403UM_GA403UM; GA403UM
+    validations:
+      required: true
+  - type: input
+    id: ubuntu
+    attributes:
+      label: Ubuntu and kernel
+      placeholder: Ubuntu 22.04.5 LTS; 6.8.0-124-generic
+    validations:
+      required: true
+  - type: input
+    id: usb
+    attributes:
+      label: Bluetooth USB ID
+      placeholder: 0489:e11e
+    validations:
+      required: true
+  - type: dropdown
+    id: secure_boot
+    attributes:
+      label: Secure Boot state
+      options:
+        - Disabled
+        - Enabled
+        - Unknown
+    validations:
+      required: true
+  - type: dropdown
+    id: layer
+    attributes:
+      label: Failing layer
+      options:
+        - Controller is missing
+        - Pairing or connection fails
+        - A2DP sink is missing
+        - Bluetooth sink is silent
+        - One application is routed incorrectly
+        - Left/right channel problem
+        - Kernel-update persistence
+        - Installer or rollback script
+        - Other
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: Expected behavior
+    validations:
+      required: true
+  - type: textarea
+    id: observed
+    attributes:
+      label: Observed behavior
+    validations:
+      required: true
+  - type: textarea
+    id: diagnostics
+    attributes:
+      label: Sanitized diagnostics
+      description: Paste relevant excerpts or drag in the reviewed output from scripts/diagnose.sh.
+      render: shell
+  - type: checkboxes
+    id: checks
+    attributes:
+      label: Safety checks
+      options:
+        - label: I reviewed the diagnostic output and removed private information.
+          required: true
+        - label: I did not weaken the hardware, byte-pattern, or Secure Boot guards.
+          required: true

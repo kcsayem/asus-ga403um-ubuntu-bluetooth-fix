@@ -1,0 +1,10 @@
+# Diagnostic output may contain machine-specific information.
+bluetooth-diagnosis.txt
+kernel-boot.log
+*.log
+
+# Local Python and editor artifacts.
+__pycache__/
+*.py[cod]
+.DS_Store
+*~
